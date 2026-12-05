@@ -6,6 +6,7 @@ from .AzureDevOpsWorkItems import AzureDevOpsWorkItems
 from .AzureDevOpsTeamProjects import AzureDevOpsTeamProjects
 from .AzureDevOpsGitRepositories import AzureDevOpsGitRepositories
 from .AzureDevOpsPullRequests import AzureDevOpsPullRequests
+from .AzureDevOpsTestPlans import AzureDevOpsTestPlans
 
 logging.basicConfig(level=logging.INFO)
 
@@ -39,5 +40,6 @@ class AzureDevOpsServerClient:
         self.team_projects = AzureDevOpsTeamProjects(self.connection)
         self.git_repositories = AzureDevOpsGitRepositories(self.connection)
         self.pull_requests = AzureDevOpsPullRequests(self.connection)
+        self.test_plans = AzureDevOpsTestPlans(self.connection)
         
         logging.info("Successfully initialized Azure DevOps Server client")

@@ -162,9 +162,28 @@ Once configured, you can use natural language to interact with your Azure DevOps
 
 - `list_pull_requests(project, repository_id, status?, limit?)`: List pull requests
 - `get_pull_request(project, repository_id, pull_request_id)`: Get PR details
+- `get_pull_request_commits(project, repository_id, pull_request_id, limit?, page_size?, continuation_token?)`: Read commit history for a PR with optional continuation pagination
+- `get_pull_request_iterations(project, repository_id, pull_request_id)`: Read source, target, and common commit IDs for each PR iteration
 - `create_pull_request(project, repository_id, title, description, source_branch, target_branch, reviewers?)`: Create new PR
 - `get_pull_request_comments(project, repository_id, pull_request_id, limit?)`: Get PR comments
 - `update_pull_request(project, repository_id, pull_request_id, ...)`: Update PR
+
+PR commit reads keep the first-page list response and commit item shape when
+pagination is not requested. Set `page_size` to receive `commits`,
+`continuation_token`, and `has_more`, then pass the token to continue. Continuation
+uses the pull request ID and repository, not the source branch ref, so it remains
+independent of whether that branch still exists. Inline comment anchors include every
+available start/end line and column, plus iteration comparison and tracking context.
+
+### Test Plan Tools
+
+- `get_test_suites_and_points(project, plan_id, outcome?)`: Read all suites and test points, optionally filtered by outcome
+
+When `outcome` is omitted, the result includes every outcome returned by Azure DevOps,
+including `NotApplicable`. Point and suite continuation pages are collected before a
+total is returned; failures are surfaced rather than represented as a successful
+partial total. The result includes page counts and totals. Recursive point retrieval
+is requested for each root suite.
 
 ### Team Project Tools
 
@@ -174,11 +193,36 @@ Once configured, you can use natural language to interact with your Azure DevOps
 
 ### Work Item Tools
 
-- `list_work_items(project, query?, limit?)`: List work items with optional WIQL query
+- `list_work_items(project, query?, limit?, fields?)`: List work items with optional WIQL query and field projection
+- `get_work_items_by_ids(work_item_ids, fields?)`: Read up to 200 explicit work item IDs
 - `get_work_item(work_item_id)`: Get specific work item details
+- `get_work_item_comments(project, work_item_id, limit?, order?, page_size?, continuation_token?, include_rendered?)`: Read work item comments; ordering, paging, and rendered fields are opt-in
 - `create_work_item(project, work_item_type, title, ...)`: Create new work item
 - `update_work_item(work_item_id, ...)`: Update existing work item
 - `query_work_items(project, filters...)`: Query with field filters
+
+Field projection is opt-in and returns requested values under `fields`, while the
+legacy summary fields remain unchanged. List results follow the WIQL result order;
+requested fields missing from an item are omitted from its `fields` object.
+Identity-reference values are normalized to
+`display_name`, `unique_name`, and `id`; identity URLs and other metadata are omitted.
+`get_work_items_by_ids` preserves input order and reports unavailable IDs in
+`missing_ids` with `complete: false`; API failures are raised instead of returning a
+success-shaped partial result.
+
+`get_work_item_comments` preserves the default list response and leaves ordering to
+the service when `order` is omitted. `order` accepts `asc`/`ascending` or
+`desc`/`descending`. Set `page_size` to opt into page objects containing
+`comments`, an opaque `continuation_token` (or `null` when complete), and `has_more`.
+Pass the returned token to retrieve the next page. Pages are capped at 200 comments.
+
+`include_rendered=true` adds normalized comment format, a sanitized `rendered_html`
+value containing only basic formatting tags, and mention type/count summaries. The
+HTML contains no attributes, links, scripts, or embedded content; mention summaries
+do not include identity values. These fields do not expose modified-by details.
+Tests use deterministic fixtures/mocks only; they do not establish compatibility
+with a particular Azure DevOps Server version or prove that its live comments endpoint
+returns every optional field.
 
 ## Development Setup
 
