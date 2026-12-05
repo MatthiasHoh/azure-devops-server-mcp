@@ -1,5 +1,5 @@
 import logging
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from mcp.server.fastmcp import FastMCP
 from .AzureDevOpsServerClient import AzureDevOpsServerClient
 
@@ -49,20 +49,38 @@ class McpServer:
 
         # Work Items tools
         @self.mcp.tool()
-        async def list_work_items(project: str, query: str = "", limit: int = 50) -> List[Dict[str, Any]]:
+        async def list_work_items(
+            project: str,
+            query: str = "",
+            limit: int = 50,
+            fields: Optional[List[str]] = None,
+        ) -> List[Dict[str, Any]]:
             """List work items from an Azure DevOps project
             
             Args:
                 project: The name of the Azure DevOps project
                 query: Optional WIQL query string. If not provided, lists recent work items in the project
                 limit: Maximum number of work items to return (default: 50, max recommended: 200)
+                fields: Optional work item field projection, e.g. ["System.Tags", "Custom.Score"]
             
             Returns:
                 List of work items with their fields and metadata
             """
             # Ensure limit is within reasonable bounds to prevent resource exhaustion
             limit = min(max(limit, 1), 100)
-            return await self.ado_client.work_items.list_work_items(project, query if query else None, limit)
+            return await self.ado_client.work_items.list_work_items(
+                project, query if query else None, limit, fields
+            )
+
+        @self.mcp.tool()
+        async def get_work_items_by_ids(
+            work_item_ids: List[int],
+            fields: Optional[List[str]] = None,
+        ) -> Dict[str, Any]:
+            """Read up to 200 explicit work item IDs and report any missing IDs."""
+            return await self.ado_client.work_items.get_work_items_by_ids(
+                work_item_ids, fields
+            )
 
         @self.mcp.tool()
         async def get_work_item(work_item_id: int) -> Dict[str, Any]:
@@ -75,6 +93,33 @@ class McpServer:
                 Work item details including all fields and relations
             """
             return await self.ado_client.work_items.get_work_item(work_item_id)
+
+        @self.mcp.tool()
+        async def get_work_item_comments(
+            project: str,
+            work_item_id: int,
+            limit: int = 50,
+            order: Optional[str] = None,
+            page_size: Optional[int] = None,
+            continuation_token: Optional[str] = None,
+            include_rendered: bool = False,
+        ) -> Any:
+            """Get comments on a work item.
+
+            Order accepts asc/ascending or desc/descending. Set page_size to opt
+            into continuation-token pagination; the default response stays a list.
+            include_rendered adds sanitized formatting and identity-free mention
+            counts. Rendered HTML has no attributes, links, scripts, or embeds.
+            """
+            return await self.ado_client.work_items.get_work_item_comments(
+                project,
+                work_item_id,
+                limit=limit,
+                order=order,
+                page_size=page_size,
+                continuation_token=continuation_token,
+                include_rendered=include_rendered,
+            )
 
         @self.mcp.tool()
         async def create_work_item(project: str, work_item_type: str, title: str, 
@@ -166,6 +211,21 @@ class McpServer:
             where_clause = " AND ".join(conditions)
             query = f"SELECT [System.Id], [System.Title], [System.State], [System.AssignedTo], [System.WorkItemType], [System.ChangedDate] FROM WorkItems WHERE {where_clause} ORDER BY [System.ChangedDate] DESC"
             return await self.ado_client.work_items.list_work_items(project, query, limit)
+
+        @self.mcp.tool()
+        async def get_test_suites_and_points(
+            project: str,
+            plan_id: int,
+            outcome: str = "",
+        ) -> Dict[str, Any]:
+            """Get test suites and all points, optionally filtered by outcome.
+
+            With no outcome filter, points with every supported outcome,
+            including NotApplicable, are included.
+            """
+            return await self.ado_client.test_plans.get_test_suites_and_points(
+                project, plan_id, outcome or None
+            )
 
         # Git Repository tools
         @self.mcp.tool()
@@ -288,6 +348,40 @@ class McpServer:
                 Pull request details including reviewers and work items
             """
             return await self.ado_client.pull_requests.get_pull_request(project, repository_id, pull_request_id)
+
+        @self.mcp.tool()
+        async def get_pull_request_commits(
+            project: str,
+            repository_id: str,
+            pull_request_id: int,
+            limit: int = 50,
+            page_size: Optional[int] = None,
+            continuation_token: Optional[str] = None,
+        ) -> Any:
+            """Get commits for a pull request.
+
+            Set page_size to opt into continuation pagination. The default call
+            returns the first-page commit list as before.
+            """
+            return await self.ado_client.pull_requests.get_pull_request_commits(
+                project,
+                repository_id,
+                pull_request_id,
+                limit=limit,
+                page_size=page_size,
+                continuation_token=continuation_token,
+            )
+
+        @self.mcp.tool()
+        async def get_pull_request_iterations(
+            project: str,
+            repository_id: str,
+            pull_request_id: int,
+        ) -> List[Dict[str, Any]]:
+            """Get the source, target, and common commit IDs for PR iterations."""
+            return await self.ado_client.pull_requests.get_pull_request_iterations(
+                project, repository_id, pull_request_id
+            )
 
         @self.mcp.tool()
         async def create_pull_request(project: str, repository_id: str, title: str, description: str,
